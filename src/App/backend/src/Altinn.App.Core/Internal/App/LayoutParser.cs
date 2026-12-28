@@ -13,12 +13,16 @@ namespace Altinn.App.Core.Internal.App;
 /// </summary>
 internal static class LayoutParser
 {
+    // The frontend shows the built-in receipt instead of a custom receipt without a data type
+    private const string CustomReceiptFolder = "CustomReceipt";
+
     private static readonly JsonSerializerOptions _jsonSerializerOptions = AppFileJson.CreateSerializerOptions(
         new() { PropertyNameCaseInsensitive = true }
     );
 
     /// <summary>
-    /// Parses every folder in <c>ui/</c> that has a <c>Settings.json</c>, in folder order.
+    /// Parses every folder in <c>ui/</c> that has a <c>Settings.json</c> with a <c>defaultDataType</c>, in folder order.
+    /// A folder with pages must have one, except the custom receipt.
     /// </summary>
     /// <remarks>
     /// The default data type of a folder must be in <c>config/applicationmetadata.json</c> as it is in the files, not
@@ -95,36 +99,34 @@ internal static class LayoutParser
             return null;
         }
 
-        // The frontend reads defaultDataType as it is written, so it must name a data type. Without one, the
-        // first data type with app logic.
-        DataType? defaultDataType;
-        if (settings?.DefaultDataType is { } defaultDataTypeId)
+        // The frontend shows a folder with pages as a form, whose bindings without a dataType are in the
+        // defaultDataType as it is written
+        if (settings?.DefaultDataType is not { } defaultDataTypeId)
         {
-            defaultDataType = dataTypes.FirstOrDefault(d => d.Id == defaultDataTypeId);
-            if (defaultDataType is null)
+            if (order.Count > 0 && folderId != CustomReceiptFolder)
             {
-                var sameIgnoringCase = dataTypes.FirstOrDefault(d =>
-                    string.Equals(d.Id, defaultDataTypeId, StringComparison.OrdinalIgnoreCase)
-                );
                 problems.Error(
                     settingsPath,
-                    $"The defaultDataType '{defaultDataTypeId}' is not a data type in config/applicationmetadata.json."
-                        + (sameIgnoringCase is null ? "" : $" Did you mean '{sameIgnoringCase.Id}'?")
+                    "No defaultDataType is set. The pages need it for the bindings that name no dataType."
                 );
-                return null;
             }
+
+            // Nothing in the folder is shown as a form, so it has no layout model
+            return null;
         }
-        else
+
+        var defaultDataType = dataTypes.FirstOrDefault(d => d.Id == defaultDataTypeId);
+        if (defaultDataType is null)
         {
-            defaultDataType = dataTypes.FirstOrDefault(d => d.AppLogic?.ClassRef is not null);
-            if (defaultDataType is null)
-            {
-                problems.Error(
-                    settingsPath,
-                    "No defaultDataType is set, and config/applicationmetadata.json has no data type with appLogic."
-                );
-                return null;
-            }
+            var sameIgnoringCase = dataTypes.FirstOrDefault(d =>
+                string.Equals(d.Id, defaultDataTypeId, StringComparison.OrdinalIgnoreCase)
+            );
+            problems.Error(
+                settingsPath,
+                $"The defaultDataType '{defaultDataTypeId}' is not a data type in config/applicationmetadata.json."
+                    + (sameIgnoringCase is null ? "" : $" Did you mean '{sameIgnoringCase.Id}'?")
+            );
+            return null;
         }
 
         var pages = ImmutableArray.CreateBuilder<PageComponent>(order.Count);

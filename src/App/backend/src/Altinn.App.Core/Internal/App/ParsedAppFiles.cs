@@ -22,7 +22,8 @@ internal sealed class ParsedAppFiles
     public ImmutableArray<AppFileDiagnostic> Diagnostics { get; }
 
     /// <summary>
-    /// The folders in <c>ui/</c> that have a <c>Settings.json</c>, with their layouts, in folder order.
+    /// The folders in <c>ui/</c> that have a <c>Settings.json</c> with a <c>defaultDataType</c>, with their layouts, in
+    /// folder order.
     /// </summary>
     public ImmutableArray<UiFolderComponent> UiFolders { get; }
 
