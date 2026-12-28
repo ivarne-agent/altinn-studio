@@ -4,7 +4,6 @@ using Altinn.App.Core.Models;
 using Altinn.App.Core.Models.Layout;
 using Altinn.App.Core.Models.Layout.Components;
 using Altinn.Platform.Storage.Interface.Models;
-using Microsoft.Extensions.Logging;
 
 namespace Altinn.App.Core.Internal.App;
 
@@ -96,28 +95,36 @@ internal static class LayoutParser
             return null;
         }
 
-        // Without a defaultDataType that exists, the first data type with app logic
-        var defaultDataTypeId = settings?.DefaultDataType;
-        var defaultDataType =
-            dataTypes.FirstOrDefault(d => d.Id == defaultDataTypeId)
-            ?? dataTypes.FirstOrDefault(d => d.AppLogic?.ClassRef is not null);
-        if (defaultDataType is null)
+        // The frontend reads defaultDataType as it is written, so it must name a data type. Without one, the
+        // first data type with app logic.
+        DataType? defaultDataType;
+        if (settings?.DefaultDataType is { } defaultDataTypeId)
         {
-            problems.Error(
-                settingsPath,
-                defaultDataTypeId is null
-                    ? "No defaultDataType is set, and config/applicationmetadata.json has no data type with appLogic."
-                    : $"The defaultDataType '{defaultDataTypeId}' is not a data type in config/applicationmetadata.json, which has no data type with appLogic either."
-            );
-            return null;
+            defaultDataType = dataTypes.FirstOrDefault(d => d.Id == defaultDataTypeId);
+            if (defaultDataType is null)
+            {
+                var sameIgnoringCase = dataTypes.FirstOrDefault(d =>
+                    string.Equals(d.Id, defaultDataTypeId, StringComparison.OrdinalIgnoreCase)
+                );
+                problems.Error(
+                    settingsPath,
+                    $"The defaultDataType '{defaultDataTypeId}' is not a data type in config/applicationmetadata.json."
+                        + (sameIgnoringCase is null ? "" : $" Did you mean '{sameIgnoringCase.Id}'?")
+                );
+                return null;
+            }
         }
-        if (defaultDataTypeId is not null && defaultDataType.Id != defaultDataTypeId)
+        else
         {
-            problems.Diagnostic(
-                LogLevel.Warning,
-                settingsPath,
-                $"The defaultDataType '{defaultDataTypeId}' is not a data type in config/applicationmetadata.json. Using '{defaultDataType.Id}', the first data type with appLogic."
-            );
+            defaultDataType = dataTypes.FirstOrDefault(d => d.AppLogic?.ClassRef is not null);
+            if (defaultDataType is null)
+            {
+                problems.Error(
+                    settingsPath,
+                    "No defaultDataType is set, and config/applicationmetadata.json has no data type with appLogic."
+                );
+                return null;
+            }
         }
 
         var pages = ImmutableArray.CreateBuilder<PageComponent>(order.Count);

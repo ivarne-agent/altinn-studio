@@ -10,7 +10,6 @@ using Altinn.App.Core.Tests.Internal.App;
 using Altinn.App.Core.Tests.TestUtils;
 using Altinn.Platform.Storage.Interface.Models;
 using FluentAssertions;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Moq;
 
@@ -172,7 +171,11 @@ public class AppResourcesSITests
     [Theory]
     [InlineData(
         """{ "defaultDataType": "added", "pages": { "order": ["page1"] } }""",
-        "The defaultDataType 'added' is not a data type in config/applicationmetadata.json, which has no data type with appLogic either."
+        "The defaultDataType 'added' is not a data type in config/applicationmetadata.json."
+    )]
+    [InlineData(
+        """{ "defaultDataType": "Attachment", "pages": { "order": ["page1"] } }""",
+        "The defaultDataType 'Attachment' is not a data type in config/applicationmetadata.json. Did you mean 'attachment'?"
     )]
     [InlineData(
         """{ "pages": { "order": ["page1"] } }""",
@@ -210,9 +213,10 @@ public class AppResourcesSITests
     }
 
     [Fact]
-    public void GetLayoutModelForFolder_warns_and_uses_the_data_type_with_app_logic_when_the_default_data_type_is_unknown()
+    public void App_files_are_rejected_when_the_default_data_type_is_unknown_even_if_a_data_type_has_app_logic()
     {
-        // A data type an app's own IAppMetadata adds does not count either, since Storage reads the file
+        // A data type an app's own IAppMetadata adds does not count, since Storage reads the file. Falling back to the
+        // data type with app logic would evaluate another data model than the frontend shows.
         var tempDir = Directory.CreateTempSubdirectory("AppResourcesSI-LayoutModel-");
         try
         {
@@ -225,18 +229,35 @@ public class AppResourcesSITests
             );
             WriteEmptyPage(uiDir, "Task_1", "page1");
 
-            var appFiles = TestAppFiles.Load(tempDir.FullName);
-            var model = new AppResourcesSI(appFiles, Mock.Of<IAppMetadata>()).GetLayoutModelForFolder("Task_1");
+            var exception = Assert.Throws<ApplicationConfigException>(() => TestAppFiles.Load(tempDir.FullName));
+
+            exception
+                .Message.Should()
+                .Contain(
+                    "ui/Task_1/Settings.json: The defaultDataType 'added' is not a data type in config/applicationmetadata.json."
+                );
+        }
+        finally
+        {
+            Directory.Delete(tempDir.FullName, true);
+        }
+    }
+
+    [Fact]
+    public void GetLayoutModelForFolder_uses_the_data_type_with_app_logic_without_a_default_data_type()
+    {
+        var tempDir = Directory.CreateTempSubdirectory("AppResourcesSI-LayoutModel-");
+        try
+        {
+            WriteApplicationMetadata(tempDir);
+            var uiDir = Path.Join(tempDir.FullName, "ui");
+            Directory.CreateDirectory(Path.Join(uiDir, "Task_1"));
+            File.WriteAllText(Path.Join(uiDir, "Task_1", "Settings.json"), """{ "pages": { "order": ["page1"] } }""");
+            WriteEmptyPage(uiDir, "Task_1", "page1");
+
+            var model = CreateAppResources(tempDir).GetLayoutModelForFolder("Task_1");
 
             model!.DefaultDataTypeId.Should().Be("main");
-            var diagnostic = Assert.Single(appFiles.Parsed.Diagnostics);
-            diagnostic.Level.Should().Be(LogLevel.Warning);
-            diagnostic.Path.Should().Be("ui/Task_1/Settings.json");
-            diagnostic
-                .Message.Should()
-                .Be(
-                    "The defaultDataType 'added' is not a data type in config/applicationmetadata.json. Using 'main', the first data type with appLogic."
-                );
         }
         finally
         {
